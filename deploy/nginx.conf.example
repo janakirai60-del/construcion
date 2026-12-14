@@ -1,0 +1,56 @@
+# Mandala Construction — Nginx + TLS configuration example
+# Replace YOUR_DOMAIN with the real domain, adjust php-fpm socket/version.
+#
+# Obtain/renew certificates with Certbot:
+#   sudo apt install certbot python3-certbot-nginx
+#   sudo certbot --nginx -d YOUR_DOMAIN -d www.YOUR_DOMAIN --redirect
+# (Certbot edits this file to add the 443 ssl block automatically;
+#  the block below shows the resulting manual equivalent.)
+
+server {
+    listen 80;
+    server_name YOUR_DOMAIN www.YOUR_DOMAIN;
+
+    # Redirect all HTTP to HTTPS
+    return 301 https://YOUR_DOMAIN$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name YOUR_DOMAIN www.YOUR_DOMAIN;
+
+    root /var/www/mandala/public;
+    index index.php;
+
+    ssl_certificate     /etc/letsencrypt/live/YOUR_DOMAIN/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/YOUR_DOMAIN/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    client_max_body_size 10m;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        fastcgi_pass unix:/var/run/php/php8.3-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+
+    # Long-lived caching for built assets (Vite hashes filenames)
+    location /build/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    location ~ /\.(?!well-known).* {
+        deny all;
+    }
+
+    error_log  /var/log/nginx/mandala.error.log;
+    access_log /var/log/nginx/mandala.access.log;
+}
